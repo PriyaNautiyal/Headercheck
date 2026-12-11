@@ -3,6 +3,19 @@ from email.utils import parseaddr
 
 import streamlit as st
 
+st.set_page_config(page_title="HeaderCheck", page_icon="🔍", layout="centered")
+
+SAMPLE = """Return-Path: <bounce@randommail.com>
+Authentication-Results: mx.example.com; spf=fail; dkim=none; dmarc=fail
+Received: from unknown (203.0.113.5) by mx.example.com
+From: My Bank <support@mybank.example>
+Reply-To: helpdesk@randommail.com
+Subject: Urgent: verify your account"""
+
+
+def load_sample():
+    st.session_state.raw = SAMPLE
+
 
 def get_domain(value):
     """Return the part after @ in an address, or an empty string."""
@@ -44,23 +57,47 @@ def analyze(raw_header):
     return details, warnings
 
 
-st.title("Email Header Analyzer")
-st.write("Paste an email header to look for common signs of spoofing.")
-raw = st.text_area("Email header", height=250)
+st.title("🔍 HeaderCheck")
+st.caption("Check an email header for common signs of spoofing. Nothing you paste is stored.")
 
-if st.button("Analyze header"):
-    details, warnings = analyze(raw)
+with st.expander("How do I get the header?"):
+    st.write("In Gmail, open the email, click the three dots, then **Show original**, and copy the text at the top.")
+
+st.text_area("Paste email header", height=220, key="raw")
+col1, col2 = st.columns([1, 1])
+col1.button("Analyze header", type="primary", use_container_width=True, key="go")
+col2.button("Try a sample", on_click=load_sample, use_container_width=True)
+
+if st.session_state.get("go"):
+    details, warnings = analyze(st.session_state.raw)
     if details["From"] == "Not found":
         st.error("No From line found. Paste the full header, starting from its first line.")
     else:
-        st.subheader("Findings")
-        for warning in warnings:
-            st.warning(warning)
-        if not warnings:
-            st.info("No warnings from these checks. This does not prove the email is safe.")
-        st.table({"Field": list(details), "Value": [str(v) for v in details.values()]})
+        if warnings:
+            st.error(f"{len(warnings)} warning(s) found")
+        else:
+            st.success("No warnings from these checks. This does not prove the email is safe.")
+
+        st.subheader("Authentication")
+        c1, c2, c3 = st.columns(3)
+        for col, name in zip([c1, c2, c3], ["SPF", "DKIM", "DMARC"]):
+            status = details[name]
+            icon = {"pass": "✅", "fail": "❌"}.get(status, "➖")
+            col.metric(name, f"{icon} {status}")
+
+        if warnings:
+            st.subheader("Why this looks suspicious")
+            for warning in warnings:
+                st.warning(warning)
+
+        st.subheader("Header details")
+        shown = {k: str(v) for k, v in details.items() if k not in ("SPF", "DKIM", "DMARC")}
+        st.table({"Field": list(shown), "Value": list(shown.values())})
 
         report = "Email Header Report\n\n"
         report += "\n".join(f"{k}: {v}" for k, v in details.items())
         report += "\n\nWarnings:\n" + ("\n".join(warnings) or "None from these checks")
         st.download_button("Download report", report, "report.txt")
+
+      
+
